@@ -1,4 +1,7 @@
-﻿/*
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
+/*
    ghost_optix_backend_v.h — Backend V: full Vulkan RT host implementation.
 
    Rewritten 2026-10-12 (autonomous pass). Every Vulkan constant below is
