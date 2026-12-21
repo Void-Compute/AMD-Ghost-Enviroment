@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 //! Ghost dependency resolution and provenance (ghost-deps runtime).
 //!
 //! The manifest + lockfile live in the separate `ghost-deps` repository. Ghost
