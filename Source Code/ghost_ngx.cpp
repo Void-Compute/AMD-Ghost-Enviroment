@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 /*
  * ghost_ngx.cpp - Ghost NGX core proxy (nvngx.dll / _nvngx.dll)
  *
