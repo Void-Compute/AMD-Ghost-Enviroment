@@ -260,4 +260,6 @@ This software is provided under the **GNU Affero General Public License v3.0**, 
 
 *Developed to extend the usable capability and lifetime of AMD hardware.*
 
+© 2026 Christopher Maniut (Void-Compute) · AGPL-3.0-or-later
+
 </div>
