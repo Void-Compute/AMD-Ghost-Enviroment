@@ -1,4 +1,7 @@
-﻿/* ================================================================
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
+/* ================================================================
    GHOST OPTIX — UNIFIED nvoptix.dll  (6 backends, one binary)
    Modes (env GHOST_OPTIX_MODE):
      stub     - full-decode tracing; inert-success shape shim
