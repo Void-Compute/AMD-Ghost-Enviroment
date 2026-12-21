@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 /*
    optix_abi.h — Ghost Project, OptiX 8.x host ABI @ v87 (48-slot table).
    Clean-room reconstruction from OptiX SDK header texts embedded in nrend.dll
