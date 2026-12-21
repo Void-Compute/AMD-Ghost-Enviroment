@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use Ghost in research, teaching, or derived tools, please cite it."
+title: "Project Ghost — Advanced Interoperability Middleware for GPGPU Acceleration"
+abstract: >-
+  Advanced interoperability middleware for GPGPU acceleration. Facilitates
+  cross-vendor hardware abstraction and API translation for parallel computing
+  frameworks. Engineered for research into heterogeneous compute environments
+  and backend-agnostic workload execution.
+type: software
+authors:
+  - family-names: "Maniut"
+    given-names: "Christopher"
+    alias: "ChrisGamer5013"
+version: "10.9.0"
+date-released: "2026-12-21"
+license: "AGPL-3.0-or-later"
+repository-code: "https://github.com/Void-Compute/AMD-Ghost-Enviroment"
+url: "https://github.com/Void-Compute/AMD-Ghost-Enviroment"
+keywords:
+  - GPGPU
+  - CUDA
+  - HIP
+  - ROCm
+  - OptiX
+  - Vulkan ray tracing
+  - cross-vendor interoperability
+  - heterogeneous compute
