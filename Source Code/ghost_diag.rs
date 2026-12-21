@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 //! Ghost configuration, opt-in logging and diagnostics.
 //!
 //! Routine logging is OFF by default. Messages always go to a small in-memory
