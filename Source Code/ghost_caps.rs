@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 //! Runtime hardware / API / component capability probing.
 //!
 //! Ghost targets any AMD GPU, not just the RX 7800 XT. Nothing in the launch
