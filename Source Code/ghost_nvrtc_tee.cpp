@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 /* ============================================================================
    GHOST NVRTC TEE -- drop-in nvrtc64_112_0.dll (CUDA 11.2 NVRTC shim)
 
