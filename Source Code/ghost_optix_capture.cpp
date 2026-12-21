@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 /* ================================================================
    GHOST OPTIX CAPTURE SHIM — V0 corpus harvest
    Deployed as nvoptix.dll (replaces LAYER 5 7001 stub during recon).
