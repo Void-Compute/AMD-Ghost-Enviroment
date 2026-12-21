@@ -23,9 +23,9 @@ RDNA hardware — CUDA translated to HIP at runtime, backed by ZLUDA.**
 
 <div align="center">
 
-![Isaac Sim Full (Newton Physics) — raster viewport rendering an articulated robot on AMD Radeon RX 7800 XT](viewport_newton_amd.png)
+![Isaac Sim 6.2.0 warehouse scene running with RTX Real-Time 2.0 and DLSS Performance on an AMD Radeon RX 7800 XT](pics/isaac_warehouse_rtx.png)
 
-*Isaac Sim Full (Newton Physics), raster viewport, RX 7800 XT, ~92 FPS.*
+*Isaac Sim 6.2.0 warehouse scene, RTX Real-Time 2.0, DLSS Performance, RX 7800 XT, about 60 FPS at 1154x603 with 4.4 GB VRAM used.*
 
 </div>
 
