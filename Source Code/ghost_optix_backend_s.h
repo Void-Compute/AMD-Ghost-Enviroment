@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 /*
    ghost_optix_backend_s.h — Backend S: CPU software ray tracing.
 
