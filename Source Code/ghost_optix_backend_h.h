@@ -1,4 +1,7 @@
-﻿/*
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
+/*
    ghost_optix_backend_h.h — Backend H, complete implementation.
 
    Host layer:     PTX rewrite (_optix_* -> _ghost_*), NVRTC-to-PTX travlib compile,
