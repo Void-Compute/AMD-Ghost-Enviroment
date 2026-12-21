@@ -1,8 +1,5 @@
-/*
-   Void Compute Orchestrator v10.9 (Infinite Depth Master)
-   SPDX-License-Identifier: AGPL-3.0-or-later
-   (c) 2024-2026 Ghost Project - Senior Systems Architect
-*/
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
 
 use crossterm::{
     execute,
