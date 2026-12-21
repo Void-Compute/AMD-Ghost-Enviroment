@@ -1,12 +1,6 @@
-/*
-   GHOST CUPTI Stub v1.0
-   SPDX-License-Identifier: AGPL-3.0-or-later
-   
-   Drop-in replacement for cupti64_2025.1.0.dll.
-   Exports all 189 functions as no-ops returning CUPTI_SUCCESS (0).
-   Prevents Error 103 (cudaErrorSoftwareValidityNotEstablished) by
-   never actually initializing CUPTI profiling.
-*/
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Christopher Maniut (Void-Compute)
+
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
