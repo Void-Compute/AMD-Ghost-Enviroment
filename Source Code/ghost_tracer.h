@@ -1271,13 +1271,11 @@ static void InstallCrashHandlers() {
 }
 
 /* ================================================================ */
-/* REGISTRY TRACING — NVIDIA / NGX / DLSS                           */
+/* DIAGNOSTIC LOG - marker-gated (GHOST_TRACE)                      */
 /*   - GhostRegLog: timestamped log to ghost_registry_trace.log     */
-/*   - IsNvidiaRelatedW: keyword filter for NVIDIA-related strings  */
-/*   - RegStackTrace: capture call stack for registry operations    */
+/*     Used by the SetupDi HWID spoof hook; registry API hooks were */
+/*     removed with the obsolete DLSS signature-override spoof.     */
 /* ================================================================ */
-
-static FILE* g_RegTraceFile = NULL;
 static char g_RegTracePath[MAX_PATH] = {0};
 
 static int GhostRegTraceOn(void) {
@@ -1313,40 +1311,3 @@ static void GhostRegLog(const char* fmt, ...) {
     printf("\n");
 }
 
-static int IsNvidiaRelatedW(LPCWSTR str) {
-    if (!str) return 0;
-    const wchar_t* keywords[] = {
-        L"NVIDIA", L"nvidia", L"Nvidia",
-        L"NGX", L"ngx", L"nvngx",
-        L"DLSS", L"dlss",
-        L"nvlddmkm", L"NVLDDMKM",
-        L"NvAPI", L"nvapi", L"NVAPI",
-        L"OptiScaler", L"optiscaler",
-        L"41FCC608",
-        L"NvBackend", L"nvbackend",
-        L"Display", L"GPU",
-        NULL
-    };
-    for (int i = 0; keywords[i]; i++) {
-        if (wcsstr(str, keywords[i])) return 1;
-    }
-    return 0;
-}
-
-static void RegStackTrace() {
-    void* frames[8];
-    WORD frameCount = RtlCaptureStackBackTrace(0, 8, frames, NULL);
-    GhostRegLog("  Call stack:");
-    for (WORD i = 0; i < frameCount; i++) {
-        HMODULE hMod = NULL;
-        GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           (LPCSTR)frames[i], &hMod);
-        char moduleName[MAX_PATH] = "<unknown>";
-        if (hMod) {
-            GetModuleFileNameA(hMod, moduleName, MAX_PATH);
-            char* filePart = strrchr(moduleName, '\\');
-            if (filePart) filePart++; else filePart = moduleName;
-            GhostRegLog("    [%d] %s + 0x%llX", i, filePart, (ULONGLONG)((BYTE*)frames[i] - (BYTE*)hMod));
-        }
-    }
-}

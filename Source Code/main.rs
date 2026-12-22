@@ -380,6 +380,30 @@ impl Drop for RegistryGuard {
     }
 }
 
+/// Remove the legacy NVIDIA DLSS signature-override value
+/// `{41FCC608-8496-4DEF-B43E-7D9BD675A6FF}` left behind by older Ghost builds
+/// or third-party `.reg` files. NVIDIA DLSS 3.7+ ignores this override, so it
+/// provides no benefit and only weakens driver signature checks on NVIDIA
+/// systems. Ghost now relies on scoped `void_shim` signed-reference redirects.
+/// Returns the number of values removed (0 when not elevated or absent).
+fn remove_legacy_signature_override_values() -> usize {
+    const VALUE: &str = "{41FCC608-8496-4DEF-B43E-7D9BD675A6FF}";
+    const KEYS: [&str; 2] = [
+        r"SYSTEM\CurrentControlSet\Services\nvlddmkm",
+        r"SOFTWARE\NVIDIA Corporation\Global",
+    ];
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let mut removed = 0usize;
+    for key in KEYS {
+        if let Ok(sub) = hklm.open_subkey_with_flags(key, KEY_SET_VALUE) {
+            if sub.delete_value(VALUE).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
 fn find_file_recursive(dir: &Path, filename: &str) -> Option<PathBuf> {
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
@@ -7367,8 +7391,8 @@ if path_str.is_empty() { path_str = ghost_caps::fallback_vs_installation().map(|
    Hooks WinVerifyTrust/WinVerifyTrustEx and CryptQueryObject only for
    nvcuda*/nvngx/_nvngx paths, redirecting to an app-shipped signed NGX DLL
    (no blanket signature bypass)
-   Hooks registry queries for NVIDIA/NGX diagnostics and the legacy DLSS
-   signature-override value
+   Does not hook registry APIs: the legacy DLSS signature-override value is
+   ignored by DLSS 3.7+ and stale values are removed on Ghost startup.
 */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -7874,148 +7898,6 @@ void InstallCrypt32Hooks() {
     }
 }
 
-// ---------------------------------------------------------
-// DRM Bypass: Registry Spoofing (DLSS Signature Override)
-// ---------------------------------------------------------
-// NVIDIA's NGX libraries check for the registry GUID
-// {41FCC608-8496-4DEF-B43E-7D9BD675A6FF} under:
-//   HKLM\SOFTWARE\NVIDIA Corporation\Global
-//   HKLM\SYSTEM\ControlSet001\Services\nvlddmkm
-// When set to 0x01, it disables DLSS signature verification.
-// We hook RegQueryValueExW to spoof this value in-memory.
-// ---------------------------------------------------------
-
-typedef LSTATUS (WINAPI *PFN_RegQueryValueExW)(
-    HKEY hKey, LPCWSTR lpValueName, LPDWORD lpReserved,
-    LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData);
-static PFN_RegQueryValueExW Real_RegQueryValueExW = NULL;
-static BYTE orig_RegQueryValueExW[12];
-
-typedef LSTATUS (WINAPI *PFN_RegOpenKeyExW)(
-    HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions,
-    REGSAM samDesired, PHKEY phkResult);
-static PFN_RegOpenKeyExW Real_RegOpenKeyExW = NULL;
-static BYTE orig_RegOpenKeyExW[12];
-
-LSTATUS WINAPI Hooked_RegOpenKeyExW(
-    HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions,
-    REGSAM samDesired, PHKEY phkResult)
-{
-    // Log all NVIDIA/NGX related registry key opens
-    if (IsNvidiaRelatedW(lpSubKey)) {
-        const char* root = "UNKNOWN";
-        if (hKey == HKEY_LOCAL_MACHINE) root = "HKLM";
-        else if (hKey == HKEY_CURRENT_USER) root = "HKCU";
-        else if (hKey == HKEY_CLASSES_ROOT) root = "HKCR";
-        GhostRegLog("RegOpenKeyExW: %s\\%ls (access=0x%X)", root, lpSubKey, samDesired);
-        RegStackTrace();
-    }
-
-    // Call real function (unhook-call-rehook)
-    EnterCriticalSection(&g_ShimLock);
-    UnpatchBytes(Real_RegOpenKeyExW, orig_RegOpenKeyExW, 12);
-    LSTATUS result = Real_RegOpenKeyExW(hKey, lpSubKey, ulOptions, samDesired, phkResult);
-    RepatchJmp(Real_RegOpenKeyExW, (void*)Hooked_RegOpenKeyExW);
-    LeaveCriticalSection(&g_ShimLock);
-
-    if (IsNvidiaRelatedW(lpSubKey)) {
-        GhostRegLog("  -> Result: %ld (handle=%p)", result, phkResult ? *phkResult : NULL);
-    }
-    return result;
-}
-
-LSTATUS WINAPI Hooked_RegQueryValueExW(
-    HKEY hKey, LPCWSTR lpValueName, LPDWORD lpReserved,
-    LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData)
-{
-    // Check if this is the DLSS signature override GUID
-    if (lpValueName && wcsstr(lpValueName, L"{41FCC608-8496-4DEF-B43E-7D9BD675A6FF}")) {
-        GhostRegLog("RegQueryValueExW INTERCEPT: DLSS Signature Override GUID queried - spoofing to ENABLED!");
-        RegStackTrace();
-        if (lpType) *lpType = REG_BINARY;
-        if (lpData && lpcbData && *lpcbData >= 1) {
-            lpData[0] = 0x01; // Enable signature override
-        }
-        if (lpcbData) *lpcbData = 1;
-        return ERROR_SUCCESS;
-    }
-
-    // Log all NVIDIA/NGX related registry value queries
-    int isNvRelated = IsNvidiaRelatedW(lpValueName);
-    if (isNvRelated) {
-        GhostRegLog("RegQueryValueExW: valueName=%ls hKey=%p bufSize=%lu",
-            lpValueName ? lpValueName : L"(null)", hKey,
-            lpcbData ? *lpcbData : 0);
-        RegStackTrace();
-    }
-
-    // Call real function (unhook-call-rehook)
-    EnterCriticalSection(&g_ShimLock);
-    UnpatchBytes(Real_RegQueryValueExW, orig_RegQueryValueExW, 12);
-    LSTATUS result = Real_RegQueryValueExW(hKey, lpValueName, lpReserved, lpType, lpData, lpcbData);
-    RepatchJmp(Real_RegQueryValueExW, (void*)Hooked_RegQueryValueExW);
-    LeaveCriticalSection(&g_ShimLock);
-
-    if (isNvRelated) {
-        GhostRegLog("  -> Result: %ld type=%lu dataSize=%lu",
-            result, lpType ? *lpType : 0, lpcbData ? *lpcbData : 0);
-        if (result == ERROR_SUCCESS && lpData && lpcbData && *lpcbData > 0 && *lpcbData <= 8) {
-            // Log small data values (registry DWORDs, binary flags, etc.)
-            char hexBuf[64] = {0};
-            for (DWORD i = 0; i < *lpcbData && i < 8; i++) {
-                char tmp[4];
-                sprintf(tmp, "%02X ", lpData[i]);
-                strcat(hexBuf, tmp);
-            }
-            GhostRegLog("  -> Data: [%s]", hexBuf);
-        }
-    }
-    return result;
-}
-
-void InstallRegistrySpoofHooks() {
-    HMODULE hAdvapi32 = LoadLibraryA("advapi32.dll");
-    if (!hAdvapi32) {
-        printf("[GHOST] Failed to load advapi32.dll for registry spoofing!\n");
-        return;
-    }
-
-    Real_RegQueryValueExW = (PFN_RegQueryValueExW)
-        GetProcAddress(hAdvapi32, "RegQueryValueExW");
-    if (Real_RegQueryValueExW) {
-        memcpy(orig_RegQueryValueExW, Real_RegQueryValueExW, 12);
-        DWORD oldProtect;
-        if (VirtualProtect(Real_RegQueryValueExW, 12, PAGE_EXECUTE_READWRITE, &oldProtect)) {
-            BYTE jmpPatch[12] = { 0x48, 0xB8, 0,0,0,0,0,0,0,0, 0xFF, 0xE0 };
-            *(void**)(&jmpPatch[2]) = (void*)Hooked_RegQueryValueExW;
-            memcpy(Real_RegQueryValueExW, jmpPatch, 12);
-            VirtualProtect(Real_RegQueryValueExW, 12, oldProtect, &oldProtect);
-            printf("[GHOST] RegQueryValueExW hooked - DLSS signature override active!\n");
-        }
-    } else {
-        printf("[GHOST] FAILED to find RegQueryValueExW in advapi32.dll!\n");
-    }
-
-    // --- Hook RegOpenKeyExW (trace all NVIDIA/NGX registry key opens) ---
-    Real_RegOpenKeyExW = (PFN_RegOpenKeyExW)
-        GetProcAddress(hAdvapi32, "RegOpenKeyExW");
-    if (Real_RegOpenKeyExW) {
-        memcpy(orig_RegOpenKeyExW, Real_RegOpenKeyExW, 12);
-        DWORD oldProtect2;
-        if (VirtualProtect(Real_RegOpenKeyExW, 12, PAGE_EXECUTE_READWRITE, &oldProtect2)) {
-            BYTE jmpPatch2[12] = { 0x48, 0xB8, 0,0,0,0,0,0,0,0, 0xFF, 0xE0 };
-            *(void**)(&jmpPatch2[2]) = (void*)Hooked_RegOpenKeyExW;
-            memcpy(Real_RegOpenKeyExW, jmpPatch2, 12);
-            VirtualProtect(Real_RegOpenKeyExW, 12, oldProtect2, &oldProtect2);
-            printf("[GHOST] RegOpenKeyExW hooked - NVIDIA/NGX registry tracing active!\n");
-        }
-    } else {
-        printf("[GHOST] FAILED to find RegOpenKeyExW in advapi32.dll!\n");
-    }
-
-    GhostRegLog("=== Registry spoof + trace hooks installed ===");
-}
-
 /* Carbonite plugin loader requires this export to accept the DLL as a valid plugin.
    Returns framework version 7.0 (0x700000000) matching the real carb.cudainterop. */
 extern "C" __declspec(dllexport) unsigned long long carbGetFrameworkVersion() {
@@ -8044,7 +7926,6 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
         InstallSetupDiHooks();
         InstallWinVerifyTrustHook();
         InstallCrypt32Hooks();
-        InstallRegistrySpoofHooks();
     } else if (fdwReason == DLL_PROCESS_DETACH) {
         /* Do NOT delete g_ShimLock here: inline hooks are still installed and
            other threads/loader teardown can call them after this DllMain. */
@@ -17089,6 +16970,7 @@ fn run_ai(script: &str, args: &[String], paths: &GhostPaths) {
 }
 
 fn clean_registry() {
+    let _ = remove_legacy_signature_override_values();
     let path = "SOFTWARE\\NVIDIA Corporation";
     let _ = RegKey::predef(HKEY_LOCAL_MACHINE).delete_subkey_all(path);
     let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(path);
@@ -17110,7 +16992,7 @@ fn run_clean(paths: &GhostPaths) {
     println!("|                 GHOST SYSTEM CLEANER                     |");
     println!("+==========================================================+");
     let _ = execute!(stdout, ResetColor);
-    println!("1. Remove registry Spoofs (NVIDIA Corporation keys)");
+    println!("1. Remove registry Spoofs (NVIDIA Corporation keys + legacy DLSS signature override)");
     println!("2. Delete .ghost folder (Requires re-downloading dependencies)");
     println!("3. Nuke Everything (stubs + registry + .ghost folder)");
     println!("4. Cancel");
@@ -17768,6 +17650,10 @@ fn main() {
     }).expect("Error setting Ctrl-C handler");
 
     let _reg_guard = RegistryGuard::new();
+    let removed_legacy_sig_override = remove_legacy_signature_override_values();
+    if removed_legacy_sig_override > 0 {
+        println!("[GHOST] Removed {} legacy NVIDIA DLSS signature-override registry value(s).", removed_legacy_sig_override);
+    }
 
     println!("Initializing Ghost Environment (Rust Edition)...");
     if !is_elevated() {
