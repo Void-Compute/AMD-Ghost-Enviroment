@@ -78,10 +78,11 @@ jobs:
             }
             $minor += 1
             $tag = "v$major.$minor"
-            while (git rev-parse -q --verify "refs/tags/$tag" 2>$null) {
+            while ((git tag -l $tag) -contains $tag) {
               $minor += 1
               $tag = "v$major.$minor"
             }
+            $global:LASTEXITCODE = 0
             $publish = "true"
             $createTag = "true"
           }
