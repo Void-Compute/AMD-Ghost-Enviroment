@@ -16968,6 +16968,9 @@ fn run_ai(script: &str, args: &[String], paths: &GhostPaths) {
     let _ = fs::remove_file(&log_path);
 }
 
+/// Clean only Ghost-related legacy registry values. The
+/// `HKLM\SOFTWARE\NVIDIA Corporation` tree is never removed: on systems with a
+/// real NVIDIA GPU it belongs to the driver and GeForce stack.
 fn clean_registry() {
     // Never delete the whole SOFTWARE\NVIDIA Corporation tree: on a system
     // with a real NVIDIA GPU it holds driver and GeForce settings. Only the
