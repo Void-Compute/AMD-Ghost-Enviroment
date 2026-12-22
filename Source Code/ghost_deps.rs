@@ -21,8 +21,11 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use zip::ZipArchive;
 
-pub const EMBEDDED_STABLE_TOML: &str = include_str!("../ghost-deps/manifest/stable.toml");
-pub const EMBEDDED_STABLE_LOCK: &str = include_str!("../ghost-deps/lock/stable.lock.json");
+// Embedded snapshot of the published ghost-deps stable manifest and lockfile.
+// These live next to the Cargo package so the source tree builds standalone
+// regardless of the directory name it is checked out into.
+pub const EMBEDDED_STABLE_TOML: &str = include_str!("embedded/ghost-deps/manifest/stable.toml");
+pub const EMBEDDED_STABLE_LOCK: &str = include_str!("embedded/ghost-deps/lock/stable.lock.json");
 /// Published Void Compute ghost-deps repository base URL. Override with
 /// `GHOST_DEPS_URL` or the config `deps.repo` key (local directories accepted).
 pub const DEFAULT_DEPS_REPO: &str = "https://raw.githubusercontent.com/Void-Compute/ghost-deps/main";
@@ -1994,8 +1997,7 @@ mod tests {
         // Build a tiny zip with one nested member and verify members + flatten modes.
         let tmp = std::env::temp_dir().join(format!("ghost_deps_zip_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
-        fs::create_dir_all(tmp.join("src/bin")).unwrap();
-        fs::write(tmp.join("src/bin/tool.dll"), b"payload").unwrap();
+        fs::create_dir_all(&tmp).unwrap();
         let zip_path = tmp.join("pkg.zip");
         {
             let f = File::create(&zip_path).unwrap();

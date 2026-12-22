@@ -927,12 +927,12 @@ fn get_mapping(gpu_name: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-/// Ghost OptiX unified backend: compiles `src/ghost_optix_all.cpp` (with optix_abi.h and
-/// the backend_h/backend_v/backend_s modules) into `spoof/nvoptix.dll`, *replacing* the passive
+/// Ghost OptiX unified backend: compiles the embedded `ghost_optix_all.cpp` (with optix_abi.h
+/// and the backend_h/backend_v/backend_s modules) into `spoof/nvoptix.dll`, *replacing* the passive
 /// stub copy. Modes via GHOST_OPTIX_MODE: stub | capture | denoiser | core-h | core-v | soft.
 /* --- GHOST OPTIX BACKEND SOURCES (embedded at build time, like ghost_tracer.h
-   for the other stubs). Embedding removes the old cwd-relative `src/` read,
-   which silently failed whenever ghost_amd.exe was launched from
+   for the other stubs). Embedding removes the old working-directory-relative
+   source read, which silently failed whenever ghost_amd.exe was launched from
    target\release or any other directory. --- */
 const OPTIX_ALL_CPP: &str = include_str!("ghost_optix_all.cpp");
 const OPTIX_ABI_H: &str = include_str!("optix_abi.h");
