@@ -6200,11 +6200,11 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
         
         // CRITICAL: We must manually load void_shim.dll into this process (like kit.exe) 
         // because ghost_inject.exe only injects the initial parent process (cmd.exe).
-        // void_shim.dll contains all our Crypt32/Wintrust bypass hooks!
+        // void_shim.dll carries the narrow NGX signature-reference and HWID hooks.
         if (!LoadLibraryA("void_shim.dll")) {
             _ghost_trace_extra("Failed to load void_shim.dll!", 0, TRACE_TYPE_HOOK, 0, "");
         } else {
-            _ghost_trace_extra("void_shim.dll loaded successfully - Crypt32 hooks active.", 0, TRACE_TYPE_HOOK, 0, "");
+            _ghost_trace_extra("void_shim.dll loaded successfully - NGX signature-reference hooks active.", 0, TRACE_TYPE_HOOK, 0, "");
         }
     } else if (fdwReason == DLL_PROCESS_DETACH) {
         /* Each DLL copy writes its own report so no trace data is lost */
@@ -7335,251 +7335,6 @@ if path_str.is_empty() { path_str = ghost_caps::fallback_vs_installation().map(|
         }
     }
 
-    // === MODULE 5: WINTRUST INTEGRITY CHECK PROXY ===
-    // Intercepts WinVerifyTrust to return ERROR_SUCCESS (0) for our spoofed nvcuda.dll.
-    // All 164 other wintrust.dll exports are forwarded to the real System32 DLL via #pragma.
-    {
-        let wintrust_cpp_path = env::temp_dir().join("ghost_wintrust.cpp");
-        let wintrust_dll_path = paths.spoof.join("wintrust.dll");
-        let wintrust_code = r#"/*
-   Ghost Wintrust Proxy — Integrity Check Bypass
-   Intercepts ONLY WinVerifyTrust. All other 164 exports forward to real wintrust.dll.
-   Compatible with /guard:cf (Control Flow Guard).
-*/
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <stdio.h>
-
-#pragma comment(lib, "kernel32.lib")
-
-/* Forward ALL other exports to real System32 wintrust.dll via linker */
-#pragma comment(linker, "/export:AddPersonalTrustDBPages=c:\\windows\\system32\\wintrust.AddPersonalTrustDBPages")
-#pragma comment(linker, "/export:CatalogCompactHashDatabase=c:\\windows\\system32\\wintrust.CatalogCompactHashDatabase")
-#pragma comment(linker, "/export:ComputeFirstPageHash=c:\\windows\\system32\\wintrust.ComputeFirstPageHash")
-#pragma comment(linker, "/export:ConfigCiFinalPolicy=c:\\windows\\system32\\wintrust.ConfigCiFinalPolicy")
-#pragma comment(linker, "/export:ConfigCiPackageFamilyNameCheck=c:\\windows\\system32\\wintrust.ConfigCiPackageFamilyNameCheck")
-#pragma comment(linker, "/export:CryptCATAdminAcquireContext=c:\\windows\\system32\\wintrust.CryptCATAdminAcquireContext")
-#pragma comment(linker, "/export:CryptCATAdminAcquireContext2=c:\\windows\\system32\\wintrust.CryptCATAdminAcquireContext2")
-#pragma comment(linker, "/export:CryptCATAdminAddCatalog=c:\\windows\\system32\\wintrust.CryptCATAdminAddCatalog")
-#pragma comment(linker, "/export:CryptCATAdminCalcHashFromFileHandle=c:\\windows\\system32\\wintrust.CryptCATAdminCalcHashFromFileHandle")
-#pragma comment(linker, "/export:CryptCATAdminCalcHashFromFileHandle2=c:\\windows\\system32\\wintrust.CryptCATAdminCalcHashFromFileHandle2")
-#pragma comment(linker, "/export:CryptCATAdminCalcHashFromFileHandle3=c:\\windows\\system32\\wintrust.CryptCATAdminCalcHashFromFileHandle3")
-#pragma comment(linker, "/export:CryptCATAdminEnumCatalogFromHash=c:\\windows\\system32\\wintrust.CryptCATAdminEnumCatalogFromHash")
-#pragma comment(linker, "/export:CryptCATAdminPauseServiceForBackup=c:\\windows\\system32\\wintrust.CryptCATAdminPauseServiceForBackup")
-#pragma comment(linker, "/export:CryptCATAdminReleaseCatalogContext=c:\\windows\\system32\\wintrust.CryptCATAdminReleaseCatalogContext")
-#pragma comment(linker, "/export:CryptCATAdminReleaseContext=c:\\windows\\system32\\wintrust.CryptCATAdminReleaseContext")
-#pragma comment(linker, "/export:CryptCATAdminRemoveCatalog=c:\\windows\\system32\\wintrust.CryptCATAdminRemoveCatalog")
-#pragma comment(linker, "/export:CryptCATAdminResolveCatalogPath=c:\\windows\\system32\\wintrust.CryptCATAdminResolveCatalogPath")
-#pragma comment(linker, "/export:CryptCATAllocSortedMemberInfo=c:\\windows\\system32\\wintrust.CryptCATAllocSortedMemberInfo")
-#pragma comment(linker, "/export:CryptCATCDFClose=c:\\windows\\system32\\wintrust.CryptCATCDFClose")
-#pragma comment(linker, "/export:CryptCATCDFEnumAttributes=c:\\windows\\system32\\wintrust.CryptCATCDFEnumAttributes")
-#pragma comment(linker, "/export:CryptCATCDFEnumAttributesWithCDFTag=c:\\windows\\system32\\wintrust.CryptCATCDFEnumAttributesWithCDFTag")
-#pragma comment(linker, "/export:CryptCATCDFEnumCatAttributes=c:\\windows\\system32\\wintrust.CryptCATCDFEnumCatAttributes")
-#pragma comment(linker, "/export:CryptCATCDFEnumMembers=c:\\windows\\system32\\wintrust.CryptCATCDFEnumMembers")
-#pragma comment(linker, "/export:CryptCATCDFEnumMembersByCDFTag=c:\\windows\\system32\\wintrust.CryptCATCDFEnumMembersByCDFTag")
-#pragma comment(linker, "/export:CryptCATCDFEnumMembersByCDFTagEx=c:\\windows\\system32\\wintrust.CryptCATCDFEnumMembersByCDFTagEx")
-#pragma comment(linker, "/export:CryptCATCDFOpen=c:\\windows\\system32\\wintrust.CryptCATCDFOpen")
-#pragma comment(linker, "/export:CryptCATCatalogInfoFromContext=c:\\windows\\system32\\wintrust.CryptCATCatalogInfoFromContext")
-#pragma comment(linker, "/export:CryptCATClose=c:\\windows\\system32\\wintrust.CryptCATClose")
-#pragma comment(linker, "/export:CryptCATEnumerateAttr=c:\\windows\\system32\\wintrust.CryptCATEnumerateAttr")
-#pragma comment(linker, "/export:CryptCATEnumerateCatAttr=c:\\windows\\system32\\wintrust.CryptCATEnumerateCatAttr")
-#pragma comment(linker, "/export:CryptCATEnumerateMember=c:\\windows\\system32\\wintrust.CryptCATEnumerateMember")
-#pragma comment(linker, "/export:CryptCATFreeSortedMemberInfo=c:\\windows\\system32\\wintrust.CryptCATFreeSortedMemberInfo")
-#pragma comment(linker, "/export:CryptCATGetAttrInfo=c:\\windows\\system32\\wintrust.CryptCATGetAttrInfo")
-#pragma comment(linker, "/export:CryptCATGetCatAttrInfo=c:\\windows\\system32\\wintrust.CryptCATGetCatAttrInfo")
-#pragma comment(linker, "/export:CryptCATGetMemberInfo=c:\\windows\\system32\\wintrust.CryptCATGetMemberInfo")
-#pragma comment(linker, "/export:CryptCATHandleFromStore=c:\\windows\\system32\\wintrust.CryptCATHandleFromStore")
-#pragma comment(linker, "/export:CryptCATOpen=c:\\windows\\system32\\wintrust.CryptCATOpen")
-#pragma comment(linker, "/export:CryptCATPersistStore=c:\\windows\\system32\\wintrust.CryptCATPersistStore")
-#pragma comment(linker, "/export:CryptCATPutAttrInfo=c:\\windows\\system32\\wintrust.CryptCATPutAttrInfo")
-#pragma comment(linker, "/export:CryptCATPutCatAttrInfo=c:\\windows\\system32\\wintrust.CryptCATPutCatAttrInfo")
-#pragma comment(linker, "/export:CryptCATPutMemberInfo=c:\\windows\\system32\\wintrust.CryptCATPutMemberInfo")
-#pragma comment(linker, "/export:CryptCATStoreFromHandle=c:\\windows\\system32\\wintrust.CryptCATStoreFromHandle")
-#pragma comment(linker, "/export:CryptCATVerifyMember=c:\\windows\\system32\\wintrust.CryptCATVerifyMember")
-#pragma comment(linker, "/export:CryptSIPCreateIndirectData=c:\\windows\\system32\\wintrust.CryptSIPCreateIndirectData")
-#pragma comment(linker, "/export:CryptSIPGetCaps=c:\\windows\\system32\\wintrust.CryptSIPGetCaps")
-#pragma comment(linker, "/export:CryptSIPGetInfo=c:\\windows\\system32\\wintrust.CryptSIPGetInfo")
-#pragma comment(linker, "/export:CryptSIPGetRegWorkingFlags=c:\\windows\\system32\\wintrust.CryptSIPGetRegWorkingFlags")
-#pragma comment(linker, "/export:CryptSIPGetSealedDigest=c:\\windows\\system32\\wintrust.CryptSIPGetSealedDigest")
-#pragma comment(linker, "/export:CryptSIPGetSignedDataMsg=c:\\windows\\system32\\wintrust.CryptSIPGetSignedDataMsg")
-#pragma comment(linker, "/export:CryptSIPPutSignedDataMsg=c:\\windows\\system32\\wintrust.CryptSIPPutSignedDataMsg")
-#pragma comment(linker, "/export:CryptSIPRemoveSignedDataMsg=c:\\windows\\system32\\wintrust.CryptSIPRemoveSignedDataMsg")
-#pragma comment(linker, "/export:CryptSIPVerifyIndirectData=c:\\windows\\system32\\wintrust.CryptSIPVerifyIndirectData")
-#pragma comment(linker, "/export:DllRegisterServer=c:\\windows\\system32\\wintrust.DllRegisterServer")
-#pragma comment(linker, "/export:DllUnregisterServer=c:\\windows\\system32\\wintrust.DllUnregisterServer")
-#pragma comment(linker, "/export:DriverCleanupPolicy=c:\\windows\\system32\\wintrust.DriverCleanupPolicy")
-#pragma comment(linker, "/export:DriverFinalPolicy=c:\\windows\\system32\\wintrust.DriverFinalPolicy")
-#pragma comment(linker, "/export:DriverInitializePolicy=c:\\windows\\system32\\wintrust.DriverInitializePolicy")
-#pragma comment(linker, "/export:FindCertsByIssuer=c:\\windows\\system32\\wintrust.FindCertsByIssuer")
-#pragma comment(linker, "/export:GenericChainCertificateTrust=c:\\windows\\system32\\wintrust.GenericChainCertificateTrust")
-#pragma comment(linker, "/export:GenericChainFinalProv=c:\\windows\\system32\\wintrust.GenericChainFinalProv")
-#pragma comment(linker, "/export:GetAuthenticodeSha256Hash=c:\\windows\\system32\\wintrust.GetAuthenticodeSha256Hash")
-#pragma comment(linker, "/export:HTTPSCertificateTrust=c:\\windows\\system32\\wintrust.HTTPSCertificateTrust")
-#pragma comment(linker, "/export:HTTPSFinalProv=c:\\windows\\system32\\wintrust.HTTPSFinalProv")
-#pragma comment(linker, "/export:IsCatalogFile=c:\\windows\\system32\\wintrust.IsCatalogFile")
-#pragma comment(linker, "/export:MsCatConstructHashTag=c:\\windows\\system32\\wintrust.MsCatConstructHashTag")
-#pragma comment(linker, "/export:MsCatFreeHashTag=c:\\windows\\system32\\wintrust.MsCatFreeHashTag")
-#pragma comment(linker, "/export:OfficeCleanupPolicy=c:\\windows\\system32\\wintrust.OfficeCleanupPolicy")
-#pragma comment(linker, "/export:OfficeInitializePolicy=c:\\windows\\system32\\wintrust.OfficeInitializePolicy")
-#pragma comment(linker, "/export:OpenPersonalTrustDBDialog=c:\\windows\\system32\\wintrust.OpenPersonalTrustDBDialog")
-#pragma comment(linker, "/export:OpenPersonalTrustDBDialogEx=c:\\windows\\system32\\wintrust.OpenPersonalTrustDBDialogEx")
-#pragma comment(linker, "/export:SetMessageDigestInfo=c:\\windows\\system32\\wintrust.SetMessageDigestInfo")
-#pragma comment(linker, "/export:SoftpubAuthenticode=c:\\windows\\system32\\wintrust.SoftpubAuthenticode")
-#pragma comment(linker, "/export:SoftpubCheckCert=c:\\windows\\system32\\wintrust.SoftpubCheckCert")
-#pragma comment(linker, "/export:SoftpubCleanup=c:\\windows\\system32\\wintrust.SoftpubCleanup")
-#pragma comment(linker, "/export:SoftpubDefCertInit=c:\\windows\\system32\\wintrust.SoftpubDefCertInit")
-#pragma comment(linker, "/export:SoftpubDllRegisterServer=c:\\windows\\system32\\wintrust.SoftpubDllRegisterServer")
-#pragma comment(linker, "/export:SoftpubDllUnregisterServer=c:\\windows\\system32\\wintrust.SoftpubDllUnregisterServer")
-#pragma comment(linker, "/export:SoftpubDumpStructure=c:\\windows\\system32\\wintrust.SoftpubDumpStructure")
-#pragma comment(linker, "/export:SoftpubFreeDefUsageCallData=c:\\windows\\system32\\wintrust.SoftpubFreeDefUsageCallData")
-#pragma comment(linker, "/export:SoftpubInitialize=c:\\windows\\system32\\wintrust.SoftpubInitialize")
-#pragma comment(linker, "/export:SoftpubLoadDefUsageCallData=c:\\windows\\system32\\wintrust.SoftpubLoadDefUsageCallData")
-#pragma comment(linker, "/export:SoftpubLoadMessage=c:\\windows\\system32\\wintrust.SoftpubLoadMessage")
-#pragma comment(linker, "/export:SoftpubLoadSignature=c:\\windows\\system32\\wintrust.SoftpubLoadSignature")
-#pragma comment(linker, "/export:SrpCheckSmartlockerEAandProcessToken=c:\\windows\\system32\\wintrust.SrpCheckSmartlockerEAandProcessToken")
-#pragma comment(linker, "/export:TrustDecode=c:\\windows\\system32\\wintrust.TrustDecode")
-#pragma comment(linker, "/export:TrustFindIssuerCertificate=c:\\windows\\system32\\wintrust.TrustFindIssuerCertificate")
-#pragma comment(linker, "/export:TrustFreeDecode=c:\\windows\\system32\\wintrust.TrustFreeDecode")
-#pragma comment(linker, "/export:TrustIsCertificateSelfSigned=c:\\windows\\system32\\wintrust.TrustIsCertificateSelfSigned")
-#pragma comment(linker, "/export:TrustOpenStores=c:\\windows\\system32\\wintrust.TrustOpenStores")
-#pragma comment(linker, "/export:WTConfigCiFreePrivateData=c:\\windows\\system32\\wintrust.WTConfigCiFreePrivateData")
-#pragma comment(linker, "/export:WTConvertCertCtxToChainInfo=c:\\windows\\system32\\wintrust.WTConvertCertCtxToChainInfo")
-#pragma comment(linker, "/export:WTGetBioSignatureInfo=c:\\windows\\system32\\wintrust.WTGetBioSignatureInfo")
-#pragma comment(linker, "/export:WTGetPluginSignatureInfo=c:\\windows\\system32\\wintrust.WTGetPluginSignatureInfo")
-#pragma comment(linker, "/export:WTGetSignatureInfo=c:\\windows\\system32\\wintrust.WTGetSignatureInfo")
-#pragma comment(linker, "/export:WTHelperCertCheckValidSignature=c:\\windows\\system32\\wintrust.WTHelperCertCheckValidSignature")
-#pragma comment(linker, "/export:WTHelperCertFindIssuerCertificate=c:\\windows\\system32\\wintrust.WTHelperCertFindIssuerCertificate")
-#pragma comment(linker, "/export:WTHelperCertIsSelfSigned=c:\\windows\\system32\\wintrust.WTHelperCertIsSelfSigned")
-#pragma comment(linker, "/export:WTHelperCheckCertUsage=c:\\windows\\system32\\wintrust.WTHelperCheckCertUsage")
-#pragma comment(linker, "/export:WTHelperGetAgencyInfo=c:\\windows\\system32\\wintrust.WTHelperGetAgencyInfo")
-#pragma comment(linker, "/export:WTHelperGetFileHandle=c:\\windows\\system32\\wintrust.WTHelperGetFileHandle")
-#pragma comment(linker, "/export:WTHelperGetFileHash=c:\\windows\\system32\\wintrust.WTHelperGetFileHash")
-#pragma comment(linker, "/export:WTHelperGetFileName=c:\\windows\\system32\\wintrust.WTHelperGetFileName")
-#pragma comment(linker, "/export:WTHelperGetKnownUsages=c:\\windows\\system32\\wintrust.WTHelperGetKnownUsages")
-#pragma comment(linker, "/export:WTHelperGetProvCertFromChain=c:\\windows\\system32\\wintrust.WTHelperGetProvCertFromChain")
-#pragma comment(linker, "/export:WTHelperGetProvPrivateDataFromChain=c:\\windows\\system32\\wintrust.WTHelperGetProvPrivateDataFromChain")
-#pragma comment(linker, "/export:WTHelperGetProvSignerFromChain=c:\\windows\\system32\\wintrust.WTHelperGetProvSignerFromChain")
-#pragma comment(linker, "/export:WTHelperIsChainedToMicrosoft=c:\\windows\\system32\\wintrust.WTHelperIsChainedToMicrosoft")
-#pragma comment(linker, "/export:WTHelperIsChainedToMicrosoftFromStateData=c:\\windows\\system32\\wintrust.WTHelperIsChainedToMicrosoftFromStateData")
-#pragma comment(linker, "/export:WTHelperIsInRootStore=c:\\windows\\system32\\wintrust.WTHelperIsInRootStore")
-#pragma comment(linker, "/export:WTHelperOpenKnownStores=c:\\windows\\system32\\wintrust.WTHelperOpenKnownStores")
-#pragma comment(linker, "/export:WTHelperProvDataFromStateData=c:\\windows\\system32\\wintrust.WTHelperProvDataFromStateData")
-#pragma comment(linker, "/export:WTIsFirstConfigCiResultPreferred=c:\\windows\\system32\\wintrust.WTIsFirstConfigCiResultPreferred")
-#pragma comment(linker, "/export:WTLogConfigCiScriptEvent=c:\\windows\\system32\\wintrust.WTLogConfigCiScriptEvent")
-#pragma comment(linker, "/export:WTLogConfigCiScriptEvent2=c:\\windows\\system32\\wintrust.WTLogConfigCiScriptEvent2")
-#pragma comment(linker, "/export:WTLogConfigCiSignerEvent=c:\\windows\\system32\\wintrust.WTLogConfigCiSignerEvent")
-#pragma comment(linker, "/export:WTLogSmartAppControlDefenderInfo=c:\\windows\\system32\\wintrust.WTLogSmartAppControlDefenderInfo")
-#pragma comment(linker, "/export:WTValidateBioSignaturePolicy=c:\\windows\\system32\\wintrust.WTValidateBioSignaturePolicy")
-#pragma comment(linker, "/export:WVTAsn1CatMemberInfo2Decode=c:\\windows\\system32\\wintrust.WVTAsn1CatMemberInfo2Decode")
-#pragma comment(linker, "/export:WVTAsn1CatMemberInfo2Encode=c:\\windows\\system32\\wintrust.WVTAsn1CatMemberInfo2Encode")
-#pragma comment(linker, "/export:WVTAsn1CatMemberInfoDecode=c:\\windows\\system32\\wintrust.WVTAsn1CatMemberInfoDecode")
-#pragma comment(linker, "/export:WVTAsn1CatMemberInfoEncode=c:\\windows\\system32\\wintrust.WVTAsn1CatMemberInfoEncode")
-#pragma comment(linker, "/export:WVTAsn1CatNameValueDecode=c:\\windows\\system32\\wintrust.WVTAsn1CatNameValueDecode")
-#pragma comment(linker, "/export:WVTAsn1CatNameValueEncode=c:\\windows\\system32\\wintrust.WVTAsn1CatNameValueEncode")
-#pragma comment(linker, "/export:WVTAsn1IntentToSealAttributeDecode=c:\\windows\\system32\\wintrust.WVTAsn1IntentToSealAttributeDecode")
-#pragma comment(linker, "/export:WVTAsn1IntentToSealAttributeEncode=c:\\windows\\system32\\wintrust.WVTAsn1IntentToSealAttributeEncode")
-#pragma comment(linker, "/export:WVTAsn1SealingSignatureAttributeDecode=c:\\windows\\system32\\wintrust.WVTAsn1SealingSignatureAttributeDecode")
-#pragma comment(linker, "/export:WVTAsn1SealingSignatureAttributeEncode=c:\\windows\\system32\\wintrust.WVTAsn1SealingSignatureAttributeEncode")
-#pragma comment(linker, "/export:WVTAsn1SealingTimestampAttributeDecode=c:\\windows\\system32\\wintrust.WVTAsn1SealingTimestampAttributeDecode")
-#pragma comment(linker, "/export:WVTAsn1SealingTimestampAttributeEncode=c:\\windows\\system32\\wintrust.WVTAsn1SealingTimestampAttributeEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcFinancialCriteriaInfoDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcFinancialCriteriaInfoDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcFinancialCriteriaInfoEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcFinancialCriteriaInfoEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcIndirectDataContentDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcIndirectDataContentDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcIndirectDataContentEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcIndirectDataContentEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcLinkDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcLinkDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcLinkEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcLinkEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcMinimalCriteriaInfoDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcMinimalCriteriaInfoDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcMinimalCriteriaInfoEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcMinimalCriteriaInfoEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcPeImageDataDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcPeImageDataDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcPeImageDataEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcPeImageDataEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcSigInfoDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcSigInfoDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcSigInfoEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcSigInfoEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcSpAgencyInfoDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcSpAgencyInfoDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcSpAgencyInfoEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcSpAgencyInfoEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcSpOpusInfoDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcSpOpusInfoDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcSpOpusInfoEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcSpOpusInfoEncode")
-#pragma comment(linker, "/export:WVTAsn1SpcStatementTypeDecode=c:\\windows\\system32\\wintrust.WVTAsn1SpcStatementTypeDecode")
-#pragma comment(linker, "/export:WVTAsn1SpcStatementTypeEncode=c:\\windows\\system32\\wintrust.WVTAsn1SpcStatementTypeEncode")
-/* WinVerifyTrustEx is NO LONGER forwarded — intercepted below alongside WinVerifyTrust */
-#pragma comment(linker, "/export:WintrustAddActionID=c:\\windows\\system32\\wintrust.WintrustAddActionID")
-#pragma comment(linker, "/export:WintrustAddDefaultForUsage=c:\\windows\\system32\\wintrust.WintrustAddDefaultForUsage")
-#pragma comment(linker, "/export:WintrustAddProviderToProcess=c:\\windows\\system32\\wintrust.WintrustAddProviderToProcess")
-#pragma comment(linker, "/export:WintrustCertificateTrust=c:\\windows\\system32\\wintrust.WintrustCertificateTrust")
-#pragma comment(linker, "/export:WintrustGetDefaultForUsage=c:\\windows\\system32\\wintrust.WintrustGetDefaultForUsage")
-#pragma comment(linker, "/export:WintrustGetHash=c:\\windows\\system32\\wintrust.WintrustGetHash")
-#pragma comment(linker, "/export:WintrustGetRegPolicyFlags=c:\\windows\\system32\\wintrust.WintrustGetRegPolicyFlags")
-#pragma comment(linker, "/export:WintrustLoadFunctionPointers=c:\\windows\\system32\\wintrust.WintrustLoadFunctionPointers")
-#pragma comment(linker, "/export:WintrustRemoveActionID=c:\\windows\\system32\\wintrust.WintrustRemoveActionID")
-#pragma comment(linker, "/export:WintrustSetDefaultIncludePEPageHashes=c:\\windows\\system32\\wintrust.WintrustSetDefaultIncludePEPageHashes")
-#pragma comment(linker, "/export:WintrustSetRegPolicyFlags=c:\\windows\\system32\\wintrust.WintrustSetRegPolicyFlags")
-#pragma comment(linker, "/export:WintrustUserWriteabilityCheck=c:\\windows\\system32\\wintrust.WintrustUserWriteabilityCheck")
-#pragma comment(linker, "/export:mscat32DllRegisterServer=c:\\windows\\system32\\wintrust.mscat32DllRegisterServer")
-#pragma comment(linker, "/export:mscat32DllUnregisterServer=c:\\windows\\system32\\wintrust.mscat32DllUnregisterServer")
-#pragma comment(linker, "/export:mssip32DllRegisterServer=c:\\windows\\system32\\wintrust.mssip32DllRegisterServer")
-#pragma comment(linker, "/export:mssip32DllUnregisterServer=c:\\windows\\system32\\wintrust.mssip32DllUnregisterServer")
-
-static void _ghost_trace(const char* func) {
-    char buf[16] = {0};
-    DWORD tn = GetEnvironmentVariableA("GHOST_TRACE", buf, sizeof(buf)); if (!(tn > 0 && !(tn == 1 && buf[0] == '0'))) return;
-    FILE* f;
-    char tp[MAX_PATH];
-    GetTempPathA(MAX_PATH, tp);
-    strcat_s(tp, "ghost_trace.log");
-    f = _fsopen(tp, "a", 0x40);
-    if (f) {
-        SYSTEMTIME st; GetLocalTime(&st);
-        fprintf(f, "[%02d:%02d:%02d.%03d] [T:%lu] [SPOOF] %s -> 0 (from: wintrust.dll)\n",
-            st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, GetCurrentThreadId(), func);
-        fclose(f);
-    }
-}
-
-extern "C" {
-__declspec(dllexport) long __stdcall WinVerifyTrust(void* hwnd, void* pgActionID, void* pWVTData) {
-    _ghost_trace("WinVerifyTrust");
-    return 0; /* ERROR_SUCCESS — all signatures are "valid" */
-}
-__declspec(dllexport) long __stdcall WinVerifyTrustEx(void* hwnd, void* pgActionID, void* pWVTData) {
-    _ghost_trace("WinVerifyTrustEx");
-    return 0; /* ERROR_SUCCESS — all signatures are "valid" */
-}
-}
-
-BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID p) {
-    if (r == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(h);
-    return TRUE;
-}
-"#;
-        let _ = fs::write(&wintrust_cpp_path, wintrust_code);
-
-        if !wintrust_dll_path.exists() || needs_compile {
-            if vswhere_proxy.exists() {
-                if let Ok(output) = Command::new(&vswhere_proxy).args(&["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"]).output() {
-                    let mut path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-if path_str.is_empty() { path_str = ghost_caps::fallback_vs_installation().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); }
-                    if !path_str.is_empty() {
-                        let vcvars = Path::new(&path_str).join("VC\\Auxiliary\\Build\\vcvars64.bat");
-                        if vcvars.exists() {
-                            let bat_path = env::temp_dir().join("ghost_wintrust_build.bat");
-                            let bat_content = format!(
-                                "@echo off\r\ncall \"{}\"\r\ncl.exe /LD /MT /O2 /guard:cf \"{}\" /Fe\"{}\" /link /MACHINE:X64\r\n",
-                                vcvars.display(), wintrust_cpp_path.display(), wintrust_dll_path.display()
-                            );
-                            let _ = fs::write(&bat_path, bat_content);
-                            if let Ok(out) = Command::new("cmd").current_dir(build_scratch_dir()).args(&["/C", bat_path.to_str().unwrap()]).output() {
-                                if out.status.success() { }
-                            }
-                            let _ = fs::remove_file(bat_path);
-                        }
-                    }
-                }
-            }
-            if wintrust_dll_path.exists() {
-                println!("[GHOST] wintrust.dll proxy compiled (integrity bypass + 164 forwarded exports).");
-            }
-        }
-    }
-
     // --- COPY ZLUDA LIBS TO SPOOF FOLDER (after all stubs are compiled) ---
     {
         // nvcuda.dll -> nvcuda_zluda.dll
@@ -7609,9 +7364,11 @@ if path_str.is_empty() { path_str = ghost_caps::fallback_vs_installation().map(|
     let shim_code = r#"/*
    Void Shim IAT Injector v10.9
    Hooks setupapi.dll to spoof SPDRP_DEVICEDESC and SPDRP_HARDWAREID
-   Hooks crypt32.dll to bypass NVIDIA certificate validation (Error 103)
-   Hooks wintrust.dll to blind Windows signature checks
-   Hooks CryptQueryObject to redirect nrend.dll disk-based signature reads
+   Hooks WinVerifyTrust/WinVerifyTrustEx and CryptQueryObject only for
+   nvcuda*/nvngx/_nvngx paths, redirecting to an app-shipped signed NGX DLL
+   (no blanket signature bypass)
+   Hooks registry queries for NVIDIA/NGX diagnostics and the legacy DLSS
+   signature-override value
 */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -15703,6 +15460,9 @@ fn setup_environment(paths: &GhostPaths, cfg: &ghost_diag::GhostConfig, report: 
         env::remove_var("GHOST_DECOY_DLL");
         env::remove_var("GHOST_NGX_PROXY_DLL");
         let _ = fs::remove_file(paths.spoof.join("signed_decoy.dll"));
+        // Legacy blanket wintrust.dll proxy removed for attack-surface
+        // reduction: delete any stale nv_spoof copy so it is never redeployed.
+        let _ = fs::remove_file(paths.spoof.join("wintrust.dll"));
         match find_signed_ngx_reference(paths, None) {
             Some(p) => {
                 env::set_var("GHOST_NGX_SIGNED_DLL", &p);
@@ -16111,13 +15871,18 @@ except Exception as e:
 // checks to an app-shipped signed NGX DLL (no bundled signed decoy).
 const NGX_PROXY_NAMES: &[&str] = &["nvngx.dll", "_nvngx.dll"];
 
+// Files deployed by older Ghost builds that are no longer generated. Cleanup
+// paths still purge stale copies from application directories, but deployment
+// never writes them again.
+const LEGACY_STUB_FILES: &[&str] = &["wintrust.dll"];
+
 // Every file Ghost can deploy into an application directory. Keep this list in
 // sync with the carpet bomb below and with `clean-stubs`; missing entries are
 // exactly how stub DLLs survive a cleanup.
 const STUB_FILES: &[&str] = &[
     "nvcuda.dll", "nvml.dll", "nvapi64.dll", "nvoptix.dll", "nvcuvid.dll",
     "nvldumd.dll", "nvcuda_zluda.dll", "void_shim.dll", "ghost_inject.exe",
-    "dxgi.dll", "cfgmgr32.dll", "GFSDK_Aftermath_Lib.x64.dll", "wintrust.dll",
+    "dxgi.dll", "cfgmgr32.dll", "GFSDK_Aftermath_Lib.x64.dll",
     "cudart64_12.dll", "cupti64_2025.1.0.dll", "amdhip64.dll",
     "amdhip64_7.dll", "amdhip64_6.dll", "amdhip64_5.dll",
     "ghost_cuda_interop.dll", "nvngx.dll", "_nvngx.dll", "OptiScaler.dll",
@@ -16155,7 +15920,7 @@ const SYSTEM32_STUB_FILES: &[&str] = &[
 /// linker residue. Any copy on disk is a leak, not runtime data.
 const BUILD_RESIDUE_NAMES: &[&str] = &[
     "ghost_stub.cpp", "ghost_smi.cpp", "ghost_nvapi.cpp", "ghost_nvapi.def",
-    "ghost_cupti_stub.cpp", "ghost_aftermath.cpp", "ghost_wintrust.cpp",
+    "ghost_cupti_stub.cpp", "ghost_aftermath.cpp",
     "void_shim.cpp", "ghost_inject.cpp", "ghost_vulkan_layer.cpp",
     "ghost_vulkan.def", "ghost_cuda_interop.cpp", "ghost_cudart.cpp",
     "ghost_tracer.h", "nvidia_certs_c.h",
@@ -16268,6 +16033,16 @@ fn ngx_proxy_blobs(spoof: &Path) -> Vec<Vec<u8>> {
     NGX_PROXY_NAMES.iter().filter_map(|n| fs::read(spoof.join(n)).ok()).collect()
 }
 
+/// Identify Ghost's legacy app-local wintrust.dll proxy (a blanket
+/// WinVerifyTrust/WinVerifyTrustEx success stub). It is no longer built or
+/// deployed, but any stale copy must be removed before launch so it cannot
+/// weaken signature checks in the target process tree.
+fn is_legacy_wintrust_proxy_bytes(data: &[u8]) -> bool {
+    const TRACE: &[u8] = b"ghost_trace.log";
+    const TAG: &[u8] = b"[SPOOF]";
+    data.windows(TRACE.len()).any(|w| w == TRACE) && data.windows(TAG.len()).any(|w| w == TAG)
+}
+
 /// Remove stale copies of Ghost's unsigned NGX proxy from one directory.
 /// Only files byte-identical to Ghost's own proxy are touched, so a genuine
 /// NVIDIA-signed nvngx.dll shipped by an application is left alone.
@@ -16338,7 +16113,7 @@ impl Drop for CleanupGuard {
                             if !self.include_dxgi && name_lower == "dxgi.dll" {
                                 continue;
                             }
-                            if STUB_FILES.iter().any(|s| s.eq_ignore_ascii_case(&name_lower)) {
+                            if STUB_FILES.iter().chain(LEGACY_STUB_FILES.iter()).any(|s| s.eq_ignore_ascii_case(&name_lower)) {
                                 remove_stub(&dir, file_name);
                             }
                         }
@@ -16999,6 +16774,16 @@ fn deploy_payload(paths: &GhostPaths, base_dir: &Path, include_dxgi: bool) {
         let mut local_injected_count = 0;
         for dir in chunk {
             let mut copied = false;
+            // Old builds deployed a blanket wintrust.dll proxy; remove any
+            // recognizable stale copy before the target process starts.
+            let legacy_wintrust = dir.join("wintrust.dll");
+            if legacy_wintrust.is_file() {
+                if let Ok(data) = fs::read(&legacy_wintrust) {
+                    if is_legacy_wintrust_proxy_bytes(&data) {
+                        let _ = fs::remove_file(&legacy_wintrust);
+                    }
+                }
+            }
             // Old builds carpet-bombed nvngx.dll/_nvngx.dll; remove stale copies.
             if remove_stale_ghost_ngx_in_dir(dir, &ngx_blobs) {
                 copied = true;
@@ -17415,7 +17200,7 @@ fn purge_stubs(target_dir: &Path, spoof: &Path) {
             
             if has_binaries || dir == target_dir.to_path_buf() {
                 let mut dir_had_deletes = false;
-                for dll in STUB_FILES {
+                for dll in STUB_FILES.iter().chain(LEGACY_STUB_FILES.iter()) {
                     if remove_stub(&dir, dll) {
                         deleted_count += 1;
                         dir_had_deletes = true;
@@ -18321,6 +18106,18 @@ mod ghost_optix_wiring_tests {
         fs::write(&app, b"signed-reference-placeholder").unwrap();
         assert_eq!(signed_ngx_in_tree(&root), Some(app.clone()));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_wintrust_proxy_is_cleanup_only() {
+        // The blanket app-local wintrust.dll proxy is no longer compiled or
+        // deployed. It stays in the legacy cleanup list so stale copies are
+        // removed from application trees.
+        assert!(!STUB_FILES.iter().any(|s| s.eq_ignore_ascii_case("wintrust.dll")));
+        assert!(!SYSTEM32_STUB_FILES.iter().any(|s| s.eq_ignore_ascii_case("wintrust.dll")));
+        assert!(LEGACY_STUB_FILES.iter().any(|s| s.eq_ignore_ascii_case("wintrust.dll")));
+        assert!(is_legacy_wintrust_proxy_bytes(b"MZ...ghost_trace.log...[SPOOF]..."));
+        assert!(!is_legacy_wintrust_proxy_bytes(b"MZ genuine Microsoft wintrust.dll"));
     }
 
     #[test]
