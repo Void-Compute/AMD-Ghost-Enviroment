@@ -362,24 +362,6 @@ fn purge_previous_logs(paths: &GhostPaths) -> usize {
     removed
 }
 
-struct RegistryGuard { path: String }
-impl RegistryGuard {
-    fn new() -> Self {
-        let path = "SOFTWARE\\NVIDIA Corporation";
-        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-        if hklm.create_subkey(path).is_ok() { return Self { path: path.to_string() }; }
-        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        let _ = hkcu.create_subkey(path);
-        Self { path: path.to_string() }
-    }
-}
-impl Drop for RegistryGuard {
-    fn drop(&mut self) {
-        let _ = RegKey::predef(HKEY_LOCAL_MACHINE).delete_subkey_all(&self.path);
-        let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&self.path);
-    }
-}
-
 /// Remove the legacy NVIDIA DLSS signature-override value
 /// `{41FCC608-8496-4DEF-B43E-7D9BD675A6FF}` left behind by older Ghost builds
 /// or third-party `.reg` files. NVIDIA DLSS 3.7+ ignores this override, so it
@@ -15842,6 +15824,13 @@ fn remove_stub(dir: &Path, name: &str) -> bool {
     if !target.exists() {
         return false;
     }
+    if name.eq_ignore_ascii_case("wintrust.dll") {
+        // Only remove Ghost's legacy blanket proxy, never a genuine file.
+        return match fs::read(&target) {
+            Ok(data) if is_legacy_wintrust_proxy_bytes(&data) => fs::remove_file(&target).is_ok(),
+            _ => false,
+        };
+    }
     if name.eq_ignore_ascii_case("nvrtc64_112_0.dll") {
         // Ghost's tee is only valid next to the renamed real DLL. Without
         // `nvrtc64_112_0.real.dll` this is somebody else's NVRTC - leave it.
@@ -15894,11 +15883,13 @@ fn remove_system32_stubs(spoof: &Path) -> u32 {
         }
         let owned = match fs::metadata(spoof.join(name)) {
             Ok(src) => {
-                let size_match = fs::metadata(&dest).map(|d| d.len() == src.len()).unwrap_or(false);
-                // Size match is definitive. On an AMD-only host, any file with
-                // a Ghost-only name in System32 is ours even if it is an older
-                // build with a different size.
-                size_match || !*nvidia.get_or_insert_with(has_nvidia_gpu)
+                let src_path = spoof.join(name);
+                // Byte-identical content is definitive on any host. Size-only
+                // matching is allowed only when no NVIDIA adapter is present;
+                // on a mixed/NVIDIA system a same-size driver DLL must survive.
+                files_identical(&dest, &src_path)
+                    || (!*nvidia.get_or_insert_with(has_nvidia_gpu)
+                        && fs::metadata(&dest).map(|d| d.len() == src.len()).unwrap_or(false))
             }
             Err(_) => !*nvidia.get_or_insert_with(has_nvidia_gpu),
         };
@@ -15956,8 +15947,9 @@ fn cleanup_legacy_ngx_system32(spoof: &Path, blobs: &[Vec<u8>]) -> u32 {
         let p = sys32.join(name);
         if !p.is_file() { continue; }
         let owned = match fs::read(&p) {
-            Ok(data) => blobs.iter().any(|b| *b == data || b.len() == data.len())
-                || !*nvidia.get_or_insert_with(has_nvidia_gpu),
+            Ok(data) => blobs.iter().any(|b| *b == data)
+                || (!*nvidia.get_or_insert_with(has_nvidia_gpu)
+                    && blobs.iter().any(|b| b.len() == data.len())),
             Err(_) => !*nvidia.get_or_insert_with(has_nvidia_gpu),
         };
         if owned && fs::remove_file(&p).is_ok() { removed += 1; }
@@ -15981,6 +15973,7 @@ impl Drop for CleanupGuard {
             println!("[GHOST] GHOST_NO_CLEANUP=1 detected. Skipping RAII cleanup for debugging.");
             return;
         }
+        let ngx_blobs = ngx_proxy_blobs(&self.spoof);
         if let Ok(_entries) = fs::read_dir(&self.base_dir) {
             let mut dirs_to_visit = vec![self.base_dir.clone()];
             while let Some(dir) = dirs_to_visit.pop() {
@@ -15994,12 +15987,18 @@ impl Drop for CleanupGuard {
                             if !self.include_dxgi && name_lower == "dxgi.dll" {
                                 continue;
                             }
+                            if NGX_PROXY_NAMES.iter().any(|n| n.eq_ignore_ascii_case(&name_lower)) {
+                                continue;
+                            }
                             if STUB_FILES.iter().chain(LEGACY_STUB_FILES.iter()).any(|s| s.eq_ignore_ascii_case(&name_lower)) {
                                 remove_stub(&dir, file_name);
                             }
                         }
                     }
                 }
+                // Remove only byte/size-verified Ghost NGX proxy copies; a genuine
+                // NVIDIA-signed nvngx.dll shipped by the application survives.
+                let _ = remove_stale_ghost_ngx_in_dir(&dir, &ngx_blobs);
             }
         }
         let _ = fs::remove_file(ghost_caps::nvidia_nvsmi_dir().join("nvidia-smi.exe"));
@@ -16970,10 +16969,15 @@ fn run_ai(script: &str, args: &[String], paths: &GhostPaths) {
 }
 
 fn clean_registry() {
-    let _ = remove_legacy_signature_override_values();
-    let path = "SOFTWARE\\NVIDIA Corporation";
-    let _ = RegKey::predef(HKEY_LOCAL_MACHINE).delete_subkey_all(path);
-    let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(path);
+    // Never delete the whole SOFTWARE\NVIDIA Corporation tree: on a system
+    // with a real NVIDIA GPU it holds driver and GeForce settings. Only the
+    // obsolete DLSS signature-override value is Ghost-related and safe to remove.
+    let removed = remove_legacy_signature_override_values();
+    if removed > 0 {
+        println!("[GHOST] Removed {} legacy DLSS signature-override registry value(s); NVIDIA driver keys left untouched.", removed);
+    } else {
+        println!("[GHOST] No legacy DLSS signature-override values found; NVIDIA driver keys left untouched.");
+    }
 }
 
 fn clean_folder(paths: &GhostPaths) {
@@ -16992,9 +16996,9 @@ fn run_clean(paths: &GhostPaths) {
     println!("|                 GHOST SYSTEM CLEANER                     |");
     println!("+==========================================================+");
     let _ = execute!(stdout, ResetColor);
-    println!("1. Remove registry Spoofs (NVIDIA Corporation keys + legacy DLSS signature override)");
+    println!("1. Remove legacy DLSS signature override values (NVIDIA driver keys are not touched)");
     println!("2. Delete .ghost folder (Requires re-downloading dependencies)");
-    println!("3. Nuke Everything (stubs + registry + .ghost folder)");
+    println!("3. Nuke Everything (stubs + legacy signature override + .ghost folder)");
     println!("4. Cancel");
     print!("\nSelect an option (1-4): ");
     io::stdout().flush().unwrap();
@@ -17083,6 +17087,9 @@ fn purge_stubs(target_dir: &Path, spoof: &Path) {
             if has_binaries || dir == target_dir.to_path_buf() {
                 let mut dir_had_deletes = false;
                 for dll in STUB_FILES.iter().chain(LEGACY_STUB_FILES.iter()) {
+                    if NGX_PROXY_NAMES.iter().any(|n| n.eq_ignore_ascii_case(dll)) {
+                        continue;
+                    }
                     if remove_stub(&dir, dll) {
                         deleted_count += 1;
                         dir_had_deletes = true;
@@ -17608,7 +17615,7 @@ fn main() {
         }
 
         let current_dir = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let target_dlls = ["nvcuda.dll", "nvml.dll", "nvapi64.dll", "nvoptix.dll", "nvcuvid.dll", "nvldumd.dll", "cfgmgr32.dll", "nvcuda_zluda.dll", "nvidia-smi.exe", "dxgi.dll", "void_shim.dll", "ghost_inject.exe", "GFSDK_Aftermath_Lib.x64.dll", "wintrust.dll", "amdhip64.dll"];
+        let target_dlls = ["nvcuda.dll", "nvml.dll", "nvapi64.dll", "nvoptix.dll", "nvcuvid.dll", "nvldumd.dll", "cfgmgr32.dll", "nvcuda_zluda.dll", "nvidia-smi.exe", "dxgi.dll", "void_shim.dll", "ghost_inject.exe", "GFSDK_Aftermath_Lib.x64.dll", "amdhip64.dll"];
         let mut dirs_to_visit = vec![current_dir.clone()];
         while let Some(dir) = dirs_to_visit.pop() {
             if let Ok(sub_entries) = fs::read_dir(&dir) {
@@ -17617,7 +17624,14 @@ fn main() {
                     if path.is_dir() {
                         dirs_to_visit.push(path);
                     } else if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-                        if target_dlls.contains(&file_name.to_lowercase().as_str()) {
+                        if file_name.eq_ignore_ascii_case("wintrust.dll") {
+                            // Legacy blanket proxy only; leave genuine files alone.
+                            if let Ok(data) = fs::read(&path) {
+                                if is_legacy_wintrust_proxy_bytes(&data) {
+                                    let _ = fs::remove_file(&path);
+                                }
+                            }
+                        } else if target_dlls.contains(&file_name.to_lowercase().as_str()) {
                             let _ = fs::remove_file(&path);
                         }
                     }
@@ -17642,14 +17656,15 @@ fn main() {
                     .stderr(Stdio::null())
                     .status();
             }
-            let _ = RegKey::predef(HKEY_LOCAL_MACHINE).delete_subkey_all("SOFTWARE\\NVIDIA Corporation");
-            let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all("SOFTWARE\\NVIDIA Corporation");
+            // Never wipe SOFTWARE\NVIDIA Corporation here: on a real NVIDIA system
+            // that tree belongs to the driver/GeForce stack. Remove only the
+            // obsolete DLSS signature-override value.
+            let _ = remove_legacy_signature_override_values();
             let _ = &ctx.base;
         }
         std::process::exit(0);
     }).expect("Error setting Ctrl-C handler");
 
-    let _reg_guard = RegistryGuard::new();
     let removed_legacy_sig_override = remove_legacy_signature_override_values();
     if removed_legacy_sig_override > 0 {
         println!("[GHOST] Removed {} legacy NVIDIA DLSS signature-override registry value(s).", removed_legacy_sig_override);
@@ -17992,6 +18007,21 @@ mod ghost_optix_wiring_tests {
         fs::write(&app, b"signed-reference-placeholder").unwrap();
         assert_eq!(signed_ngx_in_tree(&root), Some(app.clone()));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remove_stub_only_deletes_recognizable_wintrust_proxy() {
+        let dir = std::env::temp_dir().join(format!("ghost_wintrust_remove_stub_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("wintrust.dll");
+        fs::write(&file, b"MZ genuine Microsoft wintrust.dll").unwrap();
+        assert!(!remove_stub(&dir, "wintrust.dll"), "genuine wintrust.dll must not be deleted");
+        assert!(file.exists());
+        fs::write(&file, b"MZ...ghost_trace.log...[SPOOF]...").unwrap();
+        assert!(remove_stub(&dir, "wintrust.dll"), "legacy Ghost proxy should be removed");
+        assert!(!file.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
