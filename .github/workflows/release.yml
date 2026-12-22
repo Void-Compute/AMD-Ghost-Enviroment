@@ -5,8 +5,13 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+    paths:
+      - "Source Code/**"
+      - "scripts/**"
   workflow_dispatch:
 
 permissions:
@@ -30,6 +35,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -38,6 +45,51 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "Source Code"
+
+      - name: Resolve release tag
+        id: version
+        shell: pwsh
+        run: |
+          $publish = "false"
+          $createTag = "false"
+          $tag = $env:GITHUB_REF_NAME
+
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $publish = "true"
+          } elseif ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF -eq "refs/heads/main") {
+            git fetch --tags --force --quiet
+            $major = 0
+            $minor = 0
+            $found = $false
+            foreach ($candidate in @(git tag -l "v*")) {
+              if ($candidate -match '^v(\d+)\.(\d+)$') {
+                $nextMajor = [int]$Matches[1]
+                $nextMinor = [int]$Matches[2]
+                if (-not $found -or $nextMajor -gt $major -or ($nextMajor -eq $major -and $nextMinor -gt $minor)) {
+                  $major = $nextMajor
+                  $minor = $nextMinor
+                  $found = $true
+                }
+              }
+            }
+            if (-not $found) {
+              $major = 2
+              $minor = 1
+            }
+            $minor += 1
+            $tag = "v$major.$minor"
+            while (git rev-parse -q --verify "refs/tags/$tag" 2>$null) {
+              $minor += 1
+              $tag = "v$major.$minor"
+            }
+            $publish = "true"
+            $createTag = "true"
+          }
+
+          Write-Host "Release mode: event=$($env:GITHUB_EVENT_NAME) ref=$($env:GITHUB_REF) tag=$tag publish=$publish create_tag=$createTag"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "publish=$publish" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "create_tag=$createTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Run release tests
         shell: pwsh
@@ -49,7 +101,7 @@ jobs:
 
       - name: Package release
         shell: pwsh
-        run: ./scripts/package-release.ps1 -Label $env:GITHUB_REF_NAME -SourceDir $env:GHOST_SOURCE_DIR
+        run: ./scripts/package-release.ps1 -Label "${{ steps.version.outputs.tag }}" -SourceDir $env:GHOST_SOURCE_DIR
 
       - name: Attest build provenance
         uses: actions/attest@v4
@@ -59,13 +111,23 @@ jobs:
             dist/*/ghost_amd.exe
             dist/*/SHA256SUMS.txt
 
+      - name: Create release tag
+        if: steps.version.outputs.create_tag == 'true'
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a $tag -m "Ghost $tag pre-release"
+          git push origin "refs/tags/$tag"
+
       - name: Publish GitHub Pre-release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.version.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = "${{ steps.version.outputs.tag }}"
           $name = "Ghost-$tag-windows-x64"
           gh release create $tag `
             "dist/$name.zip" `
