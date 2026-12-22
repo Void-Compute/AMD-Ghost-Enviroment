@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -46,44 +46,7 @@ jobs:
 
       - name: Package release
         shell: pwsh
-        run: |
-          $tag = $env:GITHUB_REF_NAME
-          $name = "Ghost-$tag-windows-x64"
-          $exe = Join-Path $env:GHOST_SOURCE_DIR "target/release/ghost_amd.exe"
-          if (-not (Test-Path $exe)) {
-            throw "Missing release binary: $exe"
-          }
-
-          $dist = Join-Path "dist" $name
-          New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          Copy-Item $exe (Join-Path $dist "ghost_amd.exe")
-          Copy-Item "README.md" (Join-Path $dist "README.md")
-          Copy-Item "LICENSE" (Join-Path $dist "LICENSE")
-
-          $files = Get-ChildItem $dist -File |
-            Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
-            Sort-Object Name
-          $lines = foreach ($file in $files) {
-            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($file.Name)"
-          }
-          $lines | Set-Content (Join-Path $dist "SHA256SUMS.txt") -Encoding ascii
-
-          $zip = Join-Path "dist" "$name.zip"
-          Compress-Archive -Path (Join-Path $dist "*") -DestinationPath $zip -CompressionLevel Optimal
-          if (-not (Test-Path $zip)) {
-            throw "Release archive was not created: $zip"
-          }
-
-          $archiveHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          @(
-            "### Release package"
-            ""
-            "- Tag: ``$tag``"
-            "- Archive: ``$name.zip``"
-            "- Size: $((Get-Item $zip).Length) bytes"
-            "- SHA-256: ``$archiveHash``"
-          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+        run: ./scripts/package-release.ps1 -Label $env:GITHUB_REF_NAME -SourceDir $env:GHOST_SOURCE_DIR
 
       - name: Attest build provenance
         uses: actions/attest@v4

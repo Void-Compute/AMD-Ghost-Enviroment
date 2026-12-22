@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -43,29 +43,28 @@ jobs:
         shell: pwsh
         run: cargo build --release --locked --manifest-path "$env:GHOST_SOURCE_DIR/Cargo.toml"
 
-      - name: Verify release binary
+      - name: Resolve package label
+        id: package
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GHOST_SOURCE_DIR "target/release/ghost_amd.exe"
-          if (-not (Test-Path $exe)) {
-            throw "Missing release binary: $exe"
+          $toml = Get-Content (Join-Path $env:GHOST_SOURCE_DIR "Cargo.toml") -Raw
+          $match = [regex]::Match($toml, '(?m)^version\s*=\s*"([^"]+)"')
+          if (-not $match.Success) {
+            throw "Could not determine package version from Cargo.toml"
           }
-          $item = Get-Item $exe
-          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          Write-Host ("Built {0} ({1:N0} bytes)" -f $item.FullName, $item.Length)
-          Write-Host ("SHA-256: {0}" -f $hash)
-          @(
-            "### Release binary"
-            ""
-            "- File: ``ghost_amd.exe``"
-            "- Size: $($item.Length) bytes"
-            "- SHA-256: ``$hash``"
-          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $label = "v$($match.Groups[1].Value)-ci"
+          $name = "Ghost-$label-windows-x64"
+          "label=$label" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "name=$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Upload release binary
-        uses: actions/upload-artifact@v4
+      - name: Package Windows build
+        shell: pwsh
+        run: ./scripts/package-release.ps1 -Label "${{ steps.package.outputs.label }}" -SourceDir $env:GHOST_SOURCE_DIR
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
         with:
-          name: ghost_amd-windows-x64
-          path: Source Code/target/release/ghost_amd.exe
+          name: ${{ steps.package.outputs.name }}
+          path: dist/${{ steps.package.outputs.name }}
           if-no-files-found: error
           retention-days: 14
