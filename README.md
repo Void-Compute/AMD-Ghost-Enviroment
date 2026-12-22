@@ -5,6 +5,7 @@
 **Beta v2 — v10.9.0 — Windows x64**
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![CI](https://github.com/Void-Compute/AMD-Ghost-Enviroment/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Void-Compute/AMD-Ghost-Enviroment/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4.svg)]()
 [![Language](https://img.shields.io/badge/Language-Rust-DEA584.svg)]()
 [![Stars](https://img.shields.io/github/stars/Void-Compute/AMD-Ghost-Enviroment?style=flat&color=yellow)](https://github.com/Void-Compute/AMD-Ghost-Enviroment)
@@ -110,10 +111,23 @@ This is a surface inventory, not a compatibility guarantee. Stubs preserve inter
 
 > **Windows 10/11 x64.** Windows 11 x64 build 22000+ recommended. Windows 10 is capped at HIP SDK 6.4.2 (untested; ROCm 10.2 features off). You need an AMD RDNA GPU, Administrator rights, [Visual Studio Build Tools (C++)](https://visualstudio.microsoft.com/visual-cpp-build-tools/), and internet access on first run.
 
-1. Download the latest Windows build from the [Releases](https://github.com/Void-Compute/AMD-Ghost-Environment/releases) page, or build from source.
+1. Download the latest Windows build from the [Releases](https://github.com/Void-Compute/AMD-Ghost-Enviroment/releases) page, or build from source.
 2. Right-click `ghost_amd.exe` and select **Run as Administrator**.
 3. On first launch, Ghost probes the hardware, resolves dependencies from `ghost-deps`, compiles embedded payloads with MSVC, and configures the environment.
 4. ROCm/HIP 10.2.0 minimum: Ghost locates system ROCm even if it is off `PATH`, sets `HIP_PATH`/`ROCM_PATH`/`PATH`, and on Windows 11 auto-fetches TheRock 10.2 into `.ghost\rocm` if missing or older.
+
+### Building from Source
+
+Requirements: Windows 10/11 x64, Rust stable with the MSVC toolchain, and Visual Studio Build Tools (C++).
+
+```powershell
+cargo test --release --locked --manifest-path "Source Code/Cargo.toml"
+cargo build --release --locked --manifest-path "Source Code/Cargo.toml"
+```
+
+The release binary is written to `Source Code/target/release/ghost_amd.exe`. All Cargo, embedded-manifest, and test paths are resolved relative to the package directory, so the `Source Code` folder can be renamed without changing the build.
+
+CI runs the release tests and builds the binary on every push and pull request. Pushing a `v*` tag runs the release workflow, which packages `ghost_amd.exe` with `README.md`, `LICENSE`, and `SHA256SUMS.txt` and publishes a GitHub Release.
 
 ### The Ghost Shell
 
@@ -204,7 +218,7 @@ Development runs alongside full-time studies; stability comes before release spe
 ## Community
 
 - **[Discord](https://discord.gg/HvUPDhJQns)** — updates, support, and the community hardware-testing program
-- **[Issues](https://github.com/Void-Compute/AMD-Ghost-Environment/issues)** — include GPU model, driver version, `status`, `caps --json`, `doctor`, and `diag --zip`
+- **[Issues](https://github.com/Void-Compute/AMD-Ghost-Enviroment/issues)** — include GPU model, driver version, `status`, `caps --json`, `doctor`, and `diag --zip`
 - **[Technical-Docs](https://github.com/Void-Compute/Technical-Docs)** — full history, architecture analysis, and planned work
 - **Linux users (for now)** — use [`nekomario28/isaac-radeon-bridge`](https://github.com/nekomario28/isaac-radeon-bridge) for native RADV/Hydra + patched ZLUDA; Ghost's official Linux branch is planned for mid-January
 

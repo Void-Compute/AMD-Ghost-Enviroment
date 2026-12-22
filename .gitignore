@@ -2,6 +2,10 @@
 logs/*.log
 logs/*.txt
 
+# Build output
+target/
+dist/
+
 *.gguf
 *.bin
 models/
