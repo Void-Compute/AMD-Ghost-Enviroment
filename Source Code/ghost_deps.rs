@@ -21,11 +21,14 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use zip::ZipArchive;
 
-// Embedded snapshot of the published ghost-deps stable manifest and lockfile.
-// These live next to the Cargo package so the source tree builds standalone
-// regardless of the directory name it is checked out into.
-pub const EMBEDDED_STABLE_TOML: &str = include_str!("embedded/ghost-deps/manifest/stable.toml");
-pub const EMBEDDED_STABLE_LOCK: &str = include_str!("embedded/ghost-deps/lock/stable.lock.json");
+// Generated at build time by build.rs from the official Void-Compute/ghost-deps
+// repository (or a local ghost-deps checkout when one is available). This is
+// the offline fallback only; runtime resolution queries the live repository
+// first, then the local cache, then these embedded copies.
+pub const EMBEDDED_STABLE_TOML: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/ghost_deps_stable.toml"));
+pub const EMBEDDED_STABLE_LOCK: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/ghost_deps_stable.lock.json"));
 /// Published Void Compute ghost-deps repository base URL. Override with
 /// `GHOST_DEPS_URL` or the config `deps.repo` key (local directories accepted).
 pub const DEFAULT_DEPS_REPO: &str = "https://raw.githubusercontent.com/Void-Compute/ghost-deps/main";

@@ -125,7 +125,9 @@ cargo test --release --locked --manifest-path "Source Code/Cargo.toml"
 cargo build --release --locked --manifest-path "Source Code/Cargo.toml"
 ```
 
-The release binary is written to `Source Code/target/release/ghost_amd.exe`. All Cargo, embedded-manifest, and test paths are resolved relative to the package directory, so the `Source Code` folder can be renamed without changing the build.
+The release binary is written to `Source Code/target/release/ghost_amd.exe`. All Cargo, manifest, and test paths are resolved relative to the package directory, so the `Source Code` folder can be renamed without changing the build.
+
+The stable dependency manifest and lockfile are not duplicated in this repository. At compile time, `build.rs` loads them from the official [`Void-Compute/ghost-deps`](https://github.com/Void-Compute/ghost-deps) repository (or from a local checkout via `GHOST_DEPS_DIR`, `Source Code/ghost-deps/`, or `../ghost-deps/`). At runtime, Ghost queries the live `ghost-deps` repository first, then its cache, and uses the embedded copies only as an offline fallback.
 
 CI runs the release tests and builds the binary on every push and pull request. Pushing a `v*` tag runs the release workflow, which packages `ghost_amd.exe` with `README.md`, `LICENSE`, and `SHA256SUMS.txt`, creates GitHub build provenance attestations for the release assets, and publishes a GitHub Release. Verify a downloaded release archive with:
 
