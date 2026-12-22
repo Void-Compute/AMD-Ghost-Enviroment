@@ -129,10 +129,10 @@ The release binary is written to `Source Code/target/release/ghost_amd.exe`. All
 
 The stable dependency manifest and lockfile are not duplicated in this repository. At compile time, `build.rs` loads them from the official [`Void-Compute/ghost-deps`](https://github.com/Void-Compute/ghost-deps) repository (or from a local checkout via `GHOST_DEPS_DIR`, `Source Code/ghost-deps/`, or `../ghost-deps/`). At runtime, Ghost queries the live `ghost-deps` repository first, then its cache, and uses the embedded copies only as an offline fallback.
 
-CI runs the release tests and builds the binary on every push and pull request, then packages `ghost_amd.exe` with `README.md`, `LICENSE`, `CITATION.cff`, and `SHA256SUMS.txt` and uploads that package as a workflow artifact. Pushing a `v*` tag runs the release workflow, which creates the same package, adds GitHub build provenance attestations for the release assets, and publishes a GitHub Release. Verify a downloaded release archive with:
+CI runs the release tests and builds the binary on every push and pull request, then packages `ghost_amd.exe` with `README.md`, `LICENSE`, `CITATION.cff`, and `SHA256SUMS.txt` and uploads that package as a workflow artifact. Pushing a `v*` tag runs the release workflow, which creates the same package, adds GitHub build provenance attestations for the release assets, and publishes a GitHub pre-release. Verify a downloaded release archive with:
 
 ```powershell
-gh attestation verify Ghost-v10.9.0-windows-x64.zip -R Void-Compute/AMD-Ghost-Enviroment
+gh attestation verify Ghost-v2.1-windows-x64.zip -R Void-Compute/AMD-Ghost-Enviroment
 ```
 
 ### The Ghost Shell
