@@ -1,0 +1,94 @@
+name: Bug report
+description: Report a crash, rendering/GPU issue, or incorrect behaviour in Ghost.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Ghost's Windows stack is tuned across driver
+        call boundaries — accurate diagnostics save a lot of guessing.
+
+        **Before posting:** review `diag --zip` / logs for personal paths or
+        anything you do not want public.
+  - type: input
+    id: ghost-version
+    attributes:
+      label: Ghost version
+      description: Release/tag or commit hash (e.g. v2.3, v10.9.0, main @ abc1234).
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      description: GPU model, GFX target if known, Adrenalin / Vulkan driver version.
+      placeholder: "RX 7800 XT (gfx1101), Adrenalin 26.11.2, amdvlk64 9.2.10.421"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 x64 build 26300"
+    validations:
+      required: true
+  - type: input
+    id: application
+    attributes:
+      label: Application and version
+      description: What were you running through Ghost?
+      placeholder: "Isaac Sim 6.2.0 / Blender 5.2.3 / custom CUDA application"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Setup / bootstrap / install-deps
+        - CUDA / ZLUDA / HIP
+        - OptiX / ray tracing (Blender, Isaac RTX)
+        - Vulkan layer / interop
+        - NGX / DLSS / upscaling
+        - Isaac Sim / Omniverse
+        - Shell / diagnostics / clean
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Description of the bug, error text and what you expected instead.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Launch ...
+        2. Run ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Paste or attach `status`, `caps --json`, `doctor` and `diag --zip` output (redact personal data).
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and the README/Technical-Docs first.
+          required: true
+        - label: I reviewed attached logs/diagnostics and removed personal or sensitive information.
+          required: true
+        - label: I am using an official release or current `main`, and this is not a known open issue.
+          required: true

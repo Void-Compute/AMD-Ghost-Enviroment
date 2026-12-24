@@ -1,0 +1,84 @@
+name: Hardware report
+description: Report Ghost results on a new GPU, RDNA family, APU/UMA platform or driver.
+title: "[Hardware] <GPU model> — <works / partially works / fails>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The community hardware matrix needs real data. Only the RX 7800 XT
+        (gfx1101, Windows 11) is physically verified so far; results for other
+        RDNA families, APUs and driver versions are especially valuable.
+
+        Please attach `status`, `caps --json`, `doctor` and `diag --zip`
+        (after reviewing for personal data).
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU / APU model
+      placeholder: "RX 7900 XTX / RX 6800 XT / Radeon 8060S (Strix Halo) / ..."
+    validations:
+      required: true
+  - type: input
+    id: gfx
+    attributes:
+      label: GFX target
+      description: Reported by `status` / `hipInfo` if available.
+      placeholder: "gfx1100, gfx1030, gfx1151, ..."
+  - type: input
+    id: driver
+    attributes:
+      label: Driver and Windows version
+      placeholder: "Adrenalin 26.11.2, amdvlk64 9.2.10.421, Windows 11 build 26300"
+    validations:
+      required: true
+  - type: input
+    id: ghost-version
+    attributes:
+      label: Ghost version
+      placeholder: "v2.3 / main @ commit"
+    validations:
+      required: true
+  - type: dropdown
+    id: overall
+    attributes:
+      label: Overall result
+      options:
+        - Works out of the box
+        - Partially works
+        - Fails during setup/bootstrap
+        - Fails at runtime
+    validations:
+      required: true
+  - type: textarea
+    id: working
+    attributes:
+      label: What works?
+      description: e.g. CUDA surface, Blender Cycles CUDA/OptiX, Isaac Sim RTX, Warp, PhysX, shell commands.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: failing
+    attributes:
+      label: What fails or is different?
+      description: Errors, crashes, artifacts, performance surprises, unsupported path.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Attached diagnostics
+      description: Paste or attach `status`, `caps --json`, `doctor`, `diag --zip`.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I reviewed logs/diagnostics and removed personal or sensitive information.
+          required: true
+        - label: I actually ran Ghost on this hardware (results are not extrapolated from another GPU).
+          required: true

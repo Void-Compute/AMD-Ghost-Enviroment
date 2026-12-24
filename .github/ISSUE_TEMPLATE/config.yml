@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Void Compute Discord
+    url: https://discord.gg/HvUPDhJQns
+    about: Community support, beta testing and hardware reports.
+  - name: Technical documentation
+    url: https://github.com/Void-Compute/Technical-Docs
+    about: Architecture analysis, design notes and planned work.
+  - name: Linux + Isaac Sim today (isaac-radeon-bridge)
+    url: https://github.com/nekomario28/isaac-radeon-bridge
+    about: Native RADV/Hydra + patched ZLUDA bridge for Linux users while Ghost's Linux branch is in development.
