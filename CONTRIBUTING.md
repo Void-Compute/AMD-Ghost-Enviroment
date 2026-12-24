@@ -24,7 +24,8 @@ for changes is **evidence**, not enthusiasm.
   performance-tuned across driver call boundaries (`static_assert`-pinned ABI,
   sub-microsecond dispatch paths). Mass rewrites, style-only churn or
   "modernisation" PRs generated without running the hardware gates will be
-  closed.
+  closed. AI-assisted contributions are welcome when the submitter has
+  reviewed, tested and can justify the change.
 - Changes that fabricate backend capability, globally disable signature or
   integrity checks, bundle certificates/signed decoys, or redistribute NVIDIA
   proprietary binaries.
