@@ -35,7 +35,6 @@
 
 Project Ghost runs NVIDIA-first AI, rendering, and simulation software on AMD RDNA hardware. It combines ZLUDA's CUDA-to-HIP translation with Ghost-generated compatibility stubs, capability probing, CUDA/Vulkan interop, and a managed Windows environment.
 
-- **Windows 10/11 x64 only.** Registry, WMI, elevation, DLL deployment, and Win32 external-memory interop are Windows-specific. The official Linux port is planned for after the Windows beta stabilizes.
 - **ZLUDA** translates CUDA driver and runtime calls to HIP.
 - **Generated stubs and capability profiles** satisfy NVIDIA driver/library checks and expose a consistent RTX-class capability surface.
 - **Ghost** manages HIP overrides, capability gates, dependencies, diagnostics, deployment, and the shell.
@@ -228,7 +227,7 @@ Development runs alongside full-time studies; stability comes before release spe
 - **[Technical-Docs](https://github.com/Void-Compute/Technical-Docs)** — full history, architecture analysis, and planned work
 - **Linux users (for now)** — use [`nekomario28/isaac-radeon-bridge`](https://github.com/nekomario28/isaac-radeon-bridge) for native RADV/Hydra + patched ZLUDA; Ghost's official Linux branch is planned for mid-January
 
-**Contribution policy:** Ghost's Windows stack is ABI- and performance-tuned across driver call boundaries. Unsolicited automated/AI refactors and vibe-coded Linux ports will not be accepted. Performance/ABI changes require benchmarks, `static_assert`/ABI checks, `cargo test --release`, and a clean probe/bootstrap run.
+**Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md). Performance/ABI changes require benchmarks, `static_assert`/ABI checks, `cargo test --release`, and a clean probe/bootstrap run.
 
 ---
 
